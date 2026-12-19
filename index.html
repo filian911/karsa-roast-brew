@@ -2126,15 +2126,22 @@
       }
 
       function isOutletOpenWIB(o) {
-        if (!o || !o.openTime || !o.closeTime) return true;
-        const now = new Date();
-        const wibMin = ((now.getUTCHours() + 7) % 24) * 60 + now.getUTCMinutes();
-        const [oh, om] = o.openTime.split(":").map(Number);
-        const [ch, cm] = o.closeTime.split(":").map(Number);
-        const openM = oh * 60 + (om || 0);
-        const closeM = ch * 60 + (cm || 0);
-        return closeM < openM ? (wibMin >= openM || wibMin < closeM) : (wibMin >= openM && wibMin < closeM);
-      }
+  if (!o) return false;
+  // Utamakan status buka/tutup langsung dari API jika tersedia
+  if (typeof o.isOpen === "boolean") return o.isOpen;
+
+  // Cadangan: hitung berdasarkan jam buka/tutup WIB
+  if (!o.openTime || !o.closeTime) return true;
+  const now = new Date();
+  const wibMin = ((now.getUTCHours() + 7) % 24) * 60 + now.getUTCMinutes();
+  const [oh, om = 0] = o.openTime.split(":").map(Number);
+  const [ch, cm = 0] = o.closeTime.split(":").map(Number);
+  if ([oh, om, ch, cm].some(Number.isNaN)) return false;
+
+  const openM = oh * 60 + om;
+  const closeM = ch * 60 + cm;
+  return closeM < openM ? (wibMin >= openM || wibMin < closeM) : (wibMin >= openM && wibMin < closeM);
+}
 
       function normalizeOutlets(raw) {
         let list = Array.isArray(raw) ? raw : (raw?.outlets || raw?.data || raw?.stores || raw?.items || []);
