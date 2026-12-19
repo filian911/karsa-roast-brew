@@ -2143,30 +2143,83 @@
   return closeM < openM ? (wibMin >= openM || wibMin < closeM) : (wibMin >= openM && wibMin < closeM);
 }
 
-      function normalizeOutlets(raw) {
-        let list = Array.isArray(raw) ? raw : (raw?.outlets || raw?.data || raw?.stores || raw?.items || []);
-        if (!Array.isArray(list)) return [];
-        return list.map((item, idx) => {
-          if (typeof item === "string") {
-            return { id: "imp-" + idx, name: item, city: "Lainnya", address: item, openTime: "08:00", closeTime: "22:00", tier: /mall|plaza/i.test(item) ? "Harga mall" : "Harga reguler" };
-          }
-          if (!item || typeof item !== "object") return null;
-          const name = String(item.name || item.nama || item.outlet_name || item.store_name || "").trim();
-          if (!name) return null;
-          const address = String(item.address || item.alamat || item.location || name).trim();
-          const city = String(item.city || item.kota || "Lainnya").trim();
-          const tier = item.tier || (/mall|plaza|supermall/i.test(name + " " + address) ? "Harga mall" : "Harga reguler");
-          return {
-            id: String(item.id || ("imp-" + idx)),
-            name,
-            city,
-            address,
-            openTime: String(item.openTime || item.open || "08:00").slice(0, 5),
-            closeTime: String(item.closeTime || item.close || "22:00").slice(0, 5),
-            tier
-          };
-        }).filter(Boolean);
+      function parseApiIsOpen(item) {
+  const candidates = [item.is_open, item.isOpen, item.is_opened, item.is_available];
+  for (const val of candidates) {
+    if (typeof val === "boolean") return val;
+    if (typeof val === "number") return val === 1;
+    if (typeof val === "string") {
+      const s = val.trim().toLowerCase();
+      if (["true", "1", "yes", "open", "buka"].includes(s)) return true;
+      if (["false", "0", "no", "closed", "close", "tutup"].includes(s)) return false;
+    }
+  }
+  if (typeof item.is_closed === "boolean") return !item.is_closed;
+  if (typeof item.isClosed === "boolean") return !item.isClosed;
+  if (typeof item.open === "boolean") return item.open;
+
+  const statusStr = String(item.status ?? item.store_status ?? item.operational_status ?? "").trim().toLowerCase();
+  if (["open", "buka", "active", "aktif", "online"].includes(statusStr)) return true;
+  if (["closed", "close", "tutup", "inactive", "nonaktif", "temporarily_closed", "offline"].includes(statusStr)) return false;
+  return null;
+}
+
+function fmtTime(str, fb) {
+  const m = String(str || "").match(/(\d{1,2}):(\d{2})/);
+  return m ? ${m[1].padStart(2, "0")}:${m[2]} : fb;
+}
+
+function normalizeOutlets(raw) {
+  const list = Array.isArray(raw) ? raw : (raw?.stores  raw?.outlets  raw?.data  raw?.items  []);
+  if (!Array.isArray(list)) return [];
+
+  const timeStr = (...vals) => vals.find((v) => typeof v === "string" && /\d{1,2}:\d{2}/.test(v)) || "";
+
+  return list.map((item, idx) => {
+    if (typeof item === "string") {
+      return {
+        id: "imp-" + idx, name: item, city: "Lainnya", address: item,
+        openTime: "08:00", closeTime: "22:00", isOpen: null,
+        tier: /mall|plaza/i.test(item) ? "Harga mall" : "Harga reguler"
+      };
+    }
+    if (!item || typeof item !== "object") return null;
+    const name = String(item.name  item.nama  item.outlet_name  item.store_name  "").trim();
+    if (!name) return null;
+
+    const address = String(item.address  item.alamat  item.full_address  item.location  name).trim();
+    let city = String(item.city  item.kota  item.regency || "").trim();
+    if (!city) {
+      const m = address.match(/(?:Kota|Kab\.?)\s+([A-Za-zÀ-ÿ\s]+?)(?:,|$)/i);
+      city = m ? m[1].trim() : "Lainnya";
+    }
+
+    let openRaw = timeStr(item.openTime, item.open_time, item.opening_time, item.jam_buka, item.open);
+    let closeRaw = timeStr(item.closeTime, item.close_time, item.closing_time, item.jam_tutup, item.close);
+    if (!openRaw || !closeRaw) {
+      const hrs = [item.hours, item.operational_hours, item.operating_hours, item.open_hours].find((v) => typeof v === "string");
+      const m = hrs && hrs.match(/(\d{1,2}:\d{2})(?::\d{2})?\s*[-–]\s*(\d{1,2}:\d{2})/);
+      if (m) {
+        openRaw = openRaw || m[1];
+        closeRaw = closeRaw || m[2];
       }
+    }
+
+    const tier = item.tier || (/mall|plaza|supermall/i.test(name + " " + address) ? "Harga mall" : "Harga reguler");
+    return {
+      id: String(item.id  item.code  item.store_code || ("imp-" + idx)),
+      name,
+      city,
+      address,
+      openTime: fmtTime(openRaw, "08:00"),
+      closeTime: fmtTime(closeRaw, "22:00"),
+      isOpen: parseApiIsOpen(item),
+      tier
+    };
+  }).filter(Boolean);
+}
+          
+        
 
       function parseCsv(text) {
         const lines = text.split(/\r?\n/).filter((l) => l.trim());
